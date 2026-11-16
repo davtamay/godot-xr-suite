@@ -31,6 +31,19 @@ extends Node
 ##          plus anything a `report` action reads back out of the scene
 ##   app -> {"type":"done","applied":N}    when the queue empties
 ##
+## A `sequence` action composes one hand's steps - reach a target, press it,
+## pinch it on arrival, carry it, let go, hold, play a microgesture - into the
+## motion a person would make: curved paths that leave and arrive along a
+## surface, durations from distance and turn, a pinch pre-shaped on the way
+## and closed as the hand arrives, the head turning toward the target. Steps
+## name targets the same way pose and move do, through drive_hint(). With
+## dry_run it reports the plan instead of moving. See xr_drive_sequence.gd.
+##
+## A `room` action loads an authored room - home_office, a path, or the room
+## itself - into the scene-understanding pipeline, so a drive can put the app
+## in a known room; `probe_down` reads what is below a point. See
+## XRSyntheticRoom and its rooms/ folder.
+##
 ## COORDINATES: drives are authored in WORLD space - the space scene_dump
 ## reports and a person reads off a scene - and converted here. Tracker
 ## poses are published in play space (origin-local), which is what a
@@ -111,7 +124,14 @@ var _step_left := 0
 ## Named property captures for `diff`, oldest first.
 var _snapshots := {}
 const _MAX_SNAPSHOTS := 20
-const _CURL_POSES := ["open", "fist", "point", "pinch", "grip"]
+## A running `sequence`, which owns its hand until it finishes.
+const _SEQUENCE_PATH := "res://addons/godot_webxr_kit/runtime/xr_drive_sequence.gd"
+## Authored rooms live with the scene-understanding module, which is optional.
+const _ROOM_PATH := "res://addons/godot_webxr_scene_understanding/runtime/xr_synthetic_room.gd"
+var _sequence: RefCounted = null
+## What a sequence left in each hand: its pose without the pinch, the pinch,
+## the anchor and the grasp point, so the next sequence continues from them.
+var _sequence_hands := {}
 var _origin: XROrigin3D = null
 
 
@@ -253,12 +273,20 @@ func _tick_queue() -> void:
 		_publish_hand(hand)
 	if not _held_gaze.is_empty():
 		_publish_gaze()
+	# A sequence advances on the scene's step, after the republish above so its
+	# frame is the one that stands; paused, it holds like everything else.
+	if _sequence != null and not get_tree().paused:
+		_sequence.tick(get_process_delta_time())
 	if _step_left > 0:
 		_step_left -= 1
 		if _step_left == 0:
 			get_tree().paused = true
 			_send_reading("stepped")
 		return
+	if _sequence != null:
+		if not _sequence.finished:
+			return
+		_sequence = null
 	if not _move.is_empty():
 		_step_move()
 		return
@@ -277,7 +305,7 @@ func _tick_queue() -> void:
 		# Done fires HERE, not on the last apply: a queue ending in a wait,
 		# a move or a free-running fade is only finished once that tail
 		# action has played out. A fade frozen by a pause never will.
-		if _applied > 0 and not _done_sent and (_fade.is_empty() or get_tree().paused):
+		if _applied > 0 and not _done_sent and (_fade.is_empty() or get_tree().paused) and _sequence == null:
 			_done_sent = true
 			get_tree().paused = false
 			_send({"type": "done", "applied": _applied})
@@ -378,14 +406,7 @@ func _apply(action: Dictionary) -> void:
 			# entirely off-screen - fine for asserting on signals, useless for
 			# showing someone what happened. Positions whichever camera is actually
 			# rendering, so it works on the flat view and in a session alike.
-			_stand_down_simulator()
-			# The flat camera controller writes its own transform every frame, and
-			# node order decides who wins - so take it out of the loop rather than
-			# racing it. Same reasoning as the simulator: whoever is really driving
-			# owns the viewpoint.
-			for node in get_tree().root.find_children("*", "", true, false):
-				if node.get_script() != null 						and str(node.get_script().get_global_name()) == "FlatscreenCamera" 						and node.is_processing():
-					node.set_process(false)
+			_own_view()
 			var camera := get_viewport().get_camera_3d() if get_viewport() != null else null
 			if camera == null:
 				_send({"type": "event", "error": "no active camera to place"})
@@ -543,35 +564,114 @@ func _apply(action: Dictionary) -> void:
 			if not _ensure_hands():
 				_send({"type": "event", "error": "microgestures need the godot_xr_hands addon"})
 				return
-			_hand_state[mghand] = {
-				"joints": _pose_math.fk_pose(_bind[mghand]["rel"], _bind[mghand]["curl_axes"],
-						_pose_math.MICROGESTURE_CURLS),
-				"pose": "microgesture",
-			}
-			# The recognizer LEARNS its contact envelope from sustained
-			# samples while the hand holds gesture posture, and guards with
-			# cooldowns - so a motion that arrives cold is measured against
-			# nothing and rejected. Hold the posture first, then travel.
-			var warmup := maxi(0, int(action.get("warmup_frames", 100)))
-			var frames := maxi(6, int(action.get("frames", 24)))
-			_micro[mghand] = {
-				"kind": str(action.get("gesture", "tap")).replace("thumb_", ""),
-				"step": -warmup,
-				"frames": frames,
-				"elapsed": 0.0,
-				# SECONDS, not frames, is what the recognizer reasons in: it
-				# re-anchors an attempt that spends longer than half its window
-				# below tap travel, reading it as a RESTING thumb rather than a
-				# swipe. Measured: the same motion recognized on a 90 fps host
-				# stretched to ~1 s on a 39 fps headless one and was correctly
-				# discarded as a rest. A real thumb swipe is ~0.3 s, so drive it
-				# in wall time and let the frame rate fall where it may.
-				"seconds": maxf(0.05, float(action.get("seconds", 0.3))),
-			}
 			# The motion owns the queue while it plays, like a move does.
-			_wait_frames = warmup + int(_micro[mghand]["frames"])
+			_wait_frames = _start_microgesture(mghand, str(action.get("gesture", "tap")),
+					float(action.get("seconds", 0.3)), int(action.get("warmup_frames", 100)), int(action.get("frames", 24)))
+		"sequence":
+			if not _ensure_hands():
+				_send({"type": "event", "error": "sequences need the godot_xr_hands addon and its models"})
+				return
+			var sequence: RefCounted = load(_SEQUENCE_PATH).new(self, action)
+			if not str(sequence.error).is_empty():
+				_send({"type": "event", "error": str(sequence.error)})
+				return
+			if bool(action.get("dry_run", false)):
+				var plan: Variant = sequence.plan_only()
+				if plan is String:
+					_send({"type": "event", "error": "sequence: %s" % plan})
+				else:
+					_send_reading("sequence plan %s" % JSON.stringify(plan))
+				return
+			var shand := int(action.get("hand", 1))
+			_pin.erase(shand)
+			_fade.erase(shand)
+			_micro.erase(shand)
+			if not _move.is_empty() and int(_move.get("hand", -1)) == shand:
+				_move = {}
+			_sequence = sequence
+		"room":
+			# A known room for the scene-understanding pipeline: an authored
+			# room (built-in name, path, or the room itself as an object) fed
+			# through the real mesh bridge, so planes, labels, the room mesh and
+			# its collision are what the scene works with. Any scene: one with
+			# no synthetic room gets one.
+			if not ResourceLoader.exists(_ROOM_PATH):
+				_send({"type": "event", "error": "rooms need the godot_webxr_scene_understanding module"})
+				return
+			var room_script: GDScript = load(_ROOM_PATH)
+			var room_node: Node = get_tree().get_first_node_in_group("xr_synthetic_room")
+			if action.has("load"):
+				# Checked before anything is added: a room node that joined the
+				# scene and then failed to load would build its default room.
+				var checked: Variant = room_script.read_room(action["load"])
+				if checked is String:
+					_send({"type": "event", "error": "room: %s" % checked})
+					return
+				if room_node == null:
+					room_node = room_script.new()
+					room_node.name = "AuthoredRoom"
+					_scene_root().add_child(room_node)
+			elif room_node == null:
+				_send({"type": "event", "error": "room: this scene has no room yet - load one first"})
+				return
+			if action.has("load"):
+				var room_error: String = room_node.load_room(action["load"], float(action.get("reveal_seconds", 0.0)))
+				if not room_error.is_empty():
+					_send({"type": "event", "error": "room: %s" % room_error})
+					return
+			if action.has("probe_down"):
+				# A load's bodies join physics on the next step: probe in a later
+				# room action, after a wait.
+				var hits: Array = []
+				for point in action["probe_down"]:
+					var hit: Dictionary = room_node.probe_down(_vec(point))
+					hit["from"] = point
+					hits.append(hit)
+				_send_reading("room probe %s" % JSON.stringify(hits))
+			_send_reading("room %s" % JSON.stringify(room_node.summary()))
 		_:
 			_send({"type": "event", "error": "unknown action type %s" % action.get("type", "")})
+
+
+## Puts the hand in microgesture posture and starts the thumb's motion. Returns
+## the frames the motion is budgeted, warm-up included.
+func _start_microgesture(hand: int, gesture: String, seconds: float, warmup_frames: int, frames := 24) -> int:
+	_hand_state[hand] = {
+		"joints": _pose_math.fk_pose(_bind[hand]["rel"], _bind[hand]["curl_axes"],
+				_pose_math.MICROGESTURE_CURLS),
+		"pose": "microgesture",
+	}
+	# The recognizer LEARNS its contact envelope from sustained samples while the
+	# hand holds gesture posture, and guards with cooldowns - so a motion that
+	# arrives cold is measured against nothing and rejected. Hold the posture
+	# first, then travel.
+	var warmup := maxi(0, warmup_frames)
+	_micro[hand] = {
+		"kind": gesture.replace("-", "_").replace("thumb_", ""),
+		"step": -warmup,
+		"frames": maxi(6, frames),
+		"elapsed": 0.0,
+		# SECONDS, not frames, is what the recognizer reasons in: it re-anchors an
+		# attempt that spends longer than half its window below tap travel,
+		# reading it as a RESTING thumb rather than a swipe. Measured: the same
+		# motion recognized on a 90 fps host stretched to ~1 s on a 39 fps
+		# headless one and was correctly discarded as a rest. A real thumb swipe
+		# is ~0.3 s, so drive it in wall time and let the frame rate fall where it may.
+		"seconds": maxf(0.05, seconds),
+	}
+	return warmup + int(_micro[hand]["frames"])
+
+
+## Takes the viewpoint over from whatever else drives it: the desktop simulator
+## and the flat camera controller both write the camera every frame, and node
+## order decides who wins - so take them out of the loop rather than racing
+## them. Whoever is really driving owns the viewpoint.
+func _own_view() -> void:
+	_stand_down_simulator()
+	for node in get_tree().root.find_children("*", "", true, false):
+		if node.get_script() != null and str(node.get_script().get_global_name()) == "FlatscreenCamera" \
+				and node.is_processing():
+			node.set_process(false)
 
 
 func _step_move() -> void:
@@ -1204,29 +1304,6 @@ func _gesture_joints(hand: int, gesture_name: String) -> Array:
 
 func _gesture_key(text: String) -> String:
 	return text.to_lower().replace(" ", "_").replace("-", "_")
-
-
-## Named poses as finger curls. The asset's bind pose IS the open hand, so
-## "open" is an empty curl set rather than a tuned one.
-func _curls_for(pose: String) -> Dictionary:
-	match pose:
-		"fist":
-			return {"thumb": 0.85, "index": 0.95, "middle": 0.95, "ring": 0.95, "pinky": 0.95}
-		"point":
-			return {"thumb": 0.6, "index": 0.0, "middle": 0.95, "ring": 0.95, "pinky": 0.95}
-		"pinch":
-			# Curls shape the hand; the tips are brought together by the
-			# morph in _publish_hand. Measured: curling alone bottoms out at
-			# ~39mm between the tips - the thumb and index curl in different
-			# planes and never converge - while the adapter's synthetic
-			# pinch needs 35mm. So a pinch that relied on curls would look
-			# right and never fire.
-			return {"thumb": 0.62, "index": 0.72, "middle": 0.3, "ring": 0.3, "pinky": 0.3}
-		"grip":
-			return {"thumb": 0.7, "index": 0.8, "middle": 0.8, "ring": 0.8, "pinky": 0.8}
-		_:
-			return {}
-
 
 
 ## Poking is aimed with the FINGERTIP, but a drive positions the hand

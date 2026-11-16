@@ -209,7 +209,7 @@ finds the rig by itself (NodePath exports are overrides, not setup).
 | **Occlusion / Depth** | Real-world occlusion (hard/soft) with a drag-in occludees list. |
 | **Scene Mesh** | The device's room geometry: visualize, occlude, label, collide. |
 | **Light Estimation** | Objects lit by (and reflecting) the real room (Android XR). Ships in `godot_webxr_scene_understanding`. |
-| **Synthetic Room** | A fake scanned room (surfaces, semantic labels, collision) fed through the real perception path, so the AR blocks work at your desk with no headset. Inert on web by default. |
+| **Synthetic Room** | A fake scanned room (surfaces, semantic labels, collision) fed through the real perception path, so the AR blocks work at your desk with no headset. Generated, or **authored**: set `room_file` to a room JSON (walls, windows, doors, labelled planes and furniture volumes, checked against a room scan's realism rules) or a built-in room such as `home_office`. Inert on web by default. |
 | **Hit Test + Anchors** | Surface reticle + pinch-to-place spatial anchors. |
 
 ### WebGPU export (`godot_webgpu`)
