@@ -619,6 +619,10 @@ static func _fix_web_preset(preset_name: String = "") -> String:
 		config.set_value(section, "platform", "Web")
 		config.set_value(section, "runnable", true)
 		config.set_value(section, "export_filter", "all_resources")
+		# The exporter reads both filters unconditionally and prints an error
+		# for each one a preset leaves out.
+		config.set_value(section, "include_filter", "")
+		config.set_value(section, "exclude_filter", "")
 		config.set_value(section, "export_path", "build/web/index.html")
 		# Thread Support is an environment/deployment choice. Repair never
 		# changes it or assumes the user's server can provide COOP/COEP.

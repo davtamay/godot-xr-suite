@@ -12,7 +12,7 @@
   "license": "NOASSERTION",
   "license_notes": "The source repository has no root license declaration. See LICENSE-NOTICE.md; bundled third-party notices retain their own terms.",
   "dependencies": {
-    "godot_xr_interaction_toolkit": "1.83.2"
+    "godot_xr_interaction_toolkit": "1.83.3"
   },
   "optional_dependencies": [
     "godot_xr_hands",
