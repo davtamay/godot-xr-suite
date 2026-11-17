@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "godot_xr_suite",
   "name": "XR Suite",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "source": {
     "repository": "https://github.com/davtamay/godot-xr-suite",
     "integration_example": "https://github.com/davtamay/Godot_WebXR"
@@ -24,7 +24,9 @@
     ]
   },
   "profiles": {
-    "minimal": [],
+    "minimal": [
+      "hands"
+    ],
     "full": [
       "hands",
       "scene_understanding",

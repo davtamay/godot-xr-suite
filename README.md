@@ -9,7 +9,7 @@ themselves the moment you drop them in.
 ## Install profiles for products
 
 XR Suite is maintained in this repository with one release pipeline. Start with
-**Minimal** (WebXR runtime + interaction toolkit), then opt into hands, scene
+**Minimal** (WebXR runtime + interaction toolkit + hands), then opt into hands, scene
 understanding or WebGPU tools as needed. **Full** includes all those optional
 modules. Stable addon paths work across profiles; do not install duplicate copies.
 

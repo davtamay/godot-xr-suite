@@ -21,6 +21,9 @@ class Profiles(unittest.TestCase):
                 path = Path(temp) / (str(bits) + ".zip")
                 manifest = package.build(path, *bits)
                 expected = set(catalog["required_modules"])
+                # The default (Minimal) profile is the floor every combination builds on.
+                for feature in catalog["profiles"]["minimal"]:
+                    expected.update(catalog["optional_modules"][feature])
                 for enabled, feature in zip(bits, ["hands", "scene_understanding", "webgpu_tools"]):
                     if enabled:
                         expected.update(catalog["optional_modules"][feature])

@@ -1,4 +1,4 @@
-# XR Suite 1.45.0 — installation profiles
+# XR Suite 1.46.0 — installation profiles
 
 Source: https://github.com/davtamay/godot-xr-suite
 Demo/integration: https://github.com/davtamay/Godot_WebXR
@@ -9,8 +9,8 @@ Choose one complete profile: Minimal, or Full (which also includes the minimal r
 
 ## Install in a company project
 
-1. Extract the bundle into a staging folder. Copy its selected `addons/` folders (two for Minimal) into your project's `addons/`. If versions are already installed, review and replace them as a complete matched bundle; do not mix revisions or install duplicate renamed copies.
-2. Open the project and let Godot import its resources. Enable Godot XR Interaction Toolkit in Project Settings > Plugins for the XR Suite authoring tools. Runtime scenes do not require an autoload.
+1. Extract the bundle into a staging folder. Copy its selected `addons/` folders (three for Minimal: the WebXR kit, the interaction toolkit and hands) into your project's `addons/`. If versions are already installed, review and replace them as a complete matched bundle; do not mix revisions or install duplicate renamed copies.
+2. Open the project and let Godot import its resources. Enable Godot XR Interaction Toolkit in Project Settings > Plugins. On first enable it lists what the project still needs for XR (OpenXR, the action map, a Web preset using the XR page, a main scene) and sets all of it up when you click Set Up, creating `res://xr_main.tscn` if the project has no main scene. The same steps stay available from the XR Suite dock. Runtime scenes do not require an autoload.
 3. Instance `res://addons/godot_webxr_kit/xr_prefab.tscn` under your scene root. For a complete example, run `res://addons/godot_webxr_kit/samples/webxr_starter.tscn`. Add toolkit grabbables, rays, touch/UI, and locomotion components as needed.
 4. Assign an XRRuntimeConfig to the prefab to choose WebXR/OpenXR policy. For a browser-only product, disable the OpenXR adapter. Keep hand tracking optional unless your product requires it.
 5. In each Web export preset set `html/custom_html_shell="res://addons/godot_webxr_kit/web/company_webxr_shell.html"`. Standard Godot web projects use Compatibility/WebGL. Use matching official editor/templates for that path.
@@ -20,14 +20,14 @@ Threaded exports require cross-origin isolation: `Cross-Origin-Opener-Policy: sa
 
 ## Optional capabilities
 
-The minimal bundle includes controller and hand input adapters plus the interaction toolkit. Hand visuals/gesture recognition require `--with-hands`. Scene sensing requires `--with-scene-understanding`, which includes the neutral and WebXR providers. `--with-webgpu-tools` includes the optional WebGPU export tooling; actual WebGPU rendering still requires the custom engine and matching templates. Browser/GPU capabilities and the negotiated XR session determine which features work. No headset or GPU-depth support is promised merely because an API exists.
+The minimal bundle includes controller and hand input adapters, the interaction toolkit, and hand visuals and gesture recognition (the hands module; scenes default to realistic hand meshes, which render empty without it). Scene sensing requires `--with-scene-understanding`, which includes the neutral and WebXR providers. `--with-webgpu-tools` includes the optional WebGPU export tooling; actual WebGPU rendering still requires the custom engine and matching templates. Browser/GPU capabilities and the negotiated XR session determine which features work. No headset or GPU-depth support is promised merely because an API exists.
 
 Example source build:
 
 ```
-python tools/package_webxr.py --profile minimal --output XR-Suite-Minimal-1.45.0.zip
-python tools/package_webxr.py --with-hands --output XR-Suite-With-Hands-1.45.0.zip
-python tools/package_webxr.py --profile full --output XR-Suite-Full-1.45.0.zip
+python tools/package_webxr.py --profile minimal --output XR-Suite-Minimal-1.46.0.zip
+python tools/package_webxr.py --with-hands --output XR-Suite-With-Hands-1.46.0.zip
+python tools/package_webxr.py --profile full --output XR-Suite-Full-1.46.0.zip
 python tools/release_xr_suite.py --output-dir /path/outside/repository/release
 ```
 
@@ -48,7 +48,7 @@ Quest 3 and Galaxy XR headset testing remains pending: session entry/exit, contr
 ## One product, one release pipeline
 
 `xr-suite.json` owns the XR Suite distribution version and module selection.
-The suite version (1.45.0) is independent of component versions: WebXR Kit remains
+The suite version (1.46.0) is independent of component versions: WebXR Kit remains
 1.44.1 and Interaction Toolkit remains 1.83.2 in this release. Runtime addon IDs,
 folders, resource paths and entry scenes have not been renamed. The former portable
 bundle is now the XR Suite Minimal profile; there is no separate runtime fork.

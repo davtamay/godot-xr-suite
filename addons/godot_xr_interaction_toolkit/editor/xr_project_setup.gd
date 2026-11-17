@@ -505,7 +505,9 @@ static func build_starter_scene() -> Node3D:
 	if ResourceLoader.exists(TOOLKIT_GRABBABLE):
 		var grabbable := (load(TOOLKIT_GRABBABLE) as PackedScene).instantiate() as Node3D
 		grabbable.name = "Grabbable"
-		grabbable.position = Vector3(0.0, 0.9, -0.6)
+		# A metre ahead at waist height: inside the flat camera's view at
+		# head height, and in ray reach in a headset.
+		grabbable.position = Vector3(0.0, 1.0, -1.0)
 		root.add_child(grabbable)
 
 	const SIMULATOR := "res://addons/godot_webxr_kit/runtime/xr_simulator.gd"
