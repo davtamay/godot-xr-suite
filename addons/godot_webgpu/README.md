@@ -79,30 +79,44 @@ runtime, so there is zero in-game cost. Harmless no-op on WebGL / non-web.
 > applied to a mesh at runtime, renders on the WebGPU backend with no
 > `missing from the baked shader cache` error.
 
-## Texture compression: leave it off (for now)
+## Texture compression: Basis Universal for one set everywhere
 
-In the Web preset, set **VRAM Texture Compression → For Desktop = off, For Mobile
-= off** for a WebGPU build. The GPU samples a compressed format *natively* only if
-the hardware exposes it (a WebGL extension / a WebGPU `texture-compression-*`
-feature); otherwise you get console errors and missing textures. No single
-GPU-compressed set covers your targets:
+GPUs disagree on compressed formats: desktop GPUs have BC, phones and headsets
+have ETC2 and ASTC (some phones also have BC). The WebGPU driver handles all
+three, but a texture imported as BC only helps BC devices, and a device without
+the format falls back to uncompressed RGBA8.
 
-- **BC / S3TC** (For Desktop) — desktop GPUs expose it; **headset GPUs (Adreno)
-  generally don't**.
-- **ETC2 / ASTC** (For Mobile) — headset GPUs expose it on WebGL, but this
-  driver's WebGPU backend **doesn't decode ETC2/ASTC yet** (deferred; it does BC
-  only).
+Import textures with **Compress → Mode = Basis Universal** instead. One file
+ships, and at load it is transcoded to whatever the device has: BC7 on a desktop
+GPU, ASTC or ETC2 on a phone or headset, RGBA8 only on a device with none of
+them. KTX2 files (`.ktx2`, Basis-supercompressed) load the same way, sRGB ones
+included. Verified on desktop Chrome (BC7) and a Galaxy S25 Ultra (ASTC 4x4 for
+the import, BC7 for KTX2), with all three checkerboards identical.
 
-With both off, textures stay as PNG/WebP (small download) and upload as plain
-RGBA8 — which every GPU and both backends handle. Costs more runtime VRAM, fine
-for anything that isn't texture-heavy.
+## First visit: record the pipelines your game uses
 
-**Future:** a KTX2 / Basis Universal workflow — an addon step that converts
-textures to KTX2 (via Khronos KTX-Software / `toktx`) so one asset **transcodes at
-load** to the device's native format (BC on desktop, ETC2/ASTC on mobile). That
-gives small download *and* small VRAM *and* broad compatibility. It pairs with
-adding ETC2/ASTC (+ Basis transcode) to the WebGPU driver's format table (BC-only
-today) — the right long-term fix for headset VRAM.
+A browser compiles every render and compute pipeline the first time a site uses
+it, and caches the result for later visits. On a cold first visit the engine
+asks for its pipelines a frame before drawing with them, so they compile one
+after another while the page is frozen (several seconds on a busy scene).
+
+Record which pipelines your game uses, once, and ship the list:
+
+1. Export, open the page with `?recordpipelines` added to the URL, and play
+   through the scenes a first visit should feel smooth in.
+2. In the browser console, run `copy(window.__godotWebGPUPipelineKeys)` and paste
+   the result into a file named `webgpu_pipelines.keys` at the project root.
+3. Export again. This plugin packs the file.
+
+On a first visit the engine then starts compiling those pipelines in the
+background the moment it creates them, on the browser's worker threads, ahead of
+everything else. On a 48-light Forward+ scene the page went from 6.8 seconds
+frozen (ending 8.4 seconds into the boot) to 1.8 seconds (ending at 3.4). Each
+entry is a hash of the shader source and the pipeline settings, so an entry made
+stale by a change simply stops matching; record again after large changes.
+Recording on desktop also covers phones, except for the few pipelines drawn
+straight to the screen, whose format differs. `?nopipelinekeys` ignores the list
+for comparison.
 
 ## Stripped templates: the build-profile check
 

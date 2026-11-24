@@ -14,6 +14,7 @@ const FALLBACK_ENV := "GODOT_WEBGPU_FALLBACK_BAKE"
 # A custom template built against an engine build profile carries that profile
 # beside it, written by misc/webgpu_scripts/build-web-profiled.sh.
 const PROFILE_SUFFIX := ".build"
+const PIPELINE_KEYS := "res://webgpu_pipelines.keys"
 
 var editor_plugin: EditorPlugin
 var _last_on := false
@@ -140,6 +141,12 @@ func _export_begin(
 		add_file("res://xr_build_provenance.json", JSON.stringify(manifest).to_utf8_buffer(), false)
 	if not _is_on(OPT):
 		return
+	# Pipeline keys a play-through recorded with ?recordpipelines (see the
+	# README). The engine compiles those pipelines in the background as soon
+	# as it creates them, which shortens the first-visit freeze. The file is
+	# not a resource, so the export filter would leave it out.
+	if FileAccess.file_exists(PIPELINE_KEYS):
+		add_file(PIPELINE_KEYS, FileAccess.get_file_as_bytes(PIPELINE_KEYS), false)
 	# The web build follows the project's renderer (Forward+ or Mobile); the
 	# engine's own default for the web feature tag is GL Compatibility, which
 	# would silently override it.
