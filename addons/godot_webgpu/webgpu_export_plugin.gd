@@ -128,6 +128,23 @@ func _get_export_option_warning(
 	return ""
 
 
+# True when the preset's "Filters to export non-resource files" already
+# selects p_path, matched the way the exporter matches it (with and without
+# the res:// prefix).
+func _include_filter_matches(p_path: String) -> bool:
+	var preset := get_export_preset()
+	if preset == null:
+		return false
+	var relative := p_path.trim_prefix("res://")
+	for pattern in preset.get_include_filter().split(",", false):
+		var p := pattern.strip_edges()
+		if p.is_empty():
+			continue
+		if relative.matchn(p) or p_path.matchn(p) or relative.get_file().matchn(p):
+			return true
+	return false
+
+
 func _export_begin(
 	features: PackedStringArray,
 	is_debug: bool,
@@ -145,7 +162,8 @@ func _export_begin(
 	# README). The engine compiles those pipelines in the background as soon
 	# as it creates them, which shortens the first-visit freeze. The file is
 	# not a resource, so the export filter would leave it out.
-	if FileAccess.file_exists(PIPELINE_KEYS):
+	# A preset whose include filter already names the file packs it itself.
+	if FileAccess.file_exists(PIPELINE_KEYS) and not _include_filter_matches(PIPELINE_KEYS):
 		add_file(PIPELINE_KEYS, FileAccess.get_file_as_bytes(PIPELINE_KEYS), false)
 	# The web build follows the project's renderer (Forward+ or Mobile); the
 	# engine's own default for the web feature tag is GL Compatibility, which
