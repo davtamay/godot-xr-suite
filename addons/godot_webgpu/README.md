@@ -118,6 +118,18 @@ Recording on desktop also covers phones, except for the few pipelines drawn
 straight to the screen, whose format differs. `?nopipelinekeys` ignores the list
 for comparison.
 
+Recordings add up. A recording starts from the list the export shipped with
+(when that list came from the same engine build), and the browser keeps what
+each recording found, so several short play-throughs can each cover part of the
+game. `?recordpipelines=fresh` starts from nothing. The file names the engine
+build that recorded it, and at export this plugin warns when that build is not
+the editor's (pipelines whose shaders changed are then missing from it) and when
+the list is shorter than at the previous export.
+
+Without a list, the engine compiles scene pipelines in the background at
+start-up and holds frames until they are ready, so a first visit is slower but
+never compiles a large scene pipeline while the page waits.
+
 ## Stripped templates: the build-profile check
 
 Godot's web template carries the whole engine — every class registered, both

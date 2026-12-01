@@ -165,6 +165,7 @@ func _export_begin(
 	# A preset whose include filter already names the file packs it itself.
 	if FileAccess.file_exists(PIPELINE_KEYS) and not _include_filter_matches(PIPELINE_KEYS):
 		add_file(PIPELINE_KEYS, FileAccess.get_file_as_bytes(PIPELINE_KEYS), false)
+	_check_pipeline_keys()
 	# The web build follows the project's renderer (Forward+ or Mobile); the
 	# engine's own default for the web feature tag is GL Compatibility, which
 	# would silently override it.
@@ -313,6 +314,46 @@ func _update_current_preset_status(status_text: String) -> bool:
 ## the scene loads, with no sign of it at export time. The template says so
 ## itself by carrying its profile beside it, so this costs nothing on an
 ## ordinary template.
+## Warns when the recorded pipeline list no longer matches the engine or has
+## shrunk since the last export. Keys hash each pipeline's WGSL, so a list
+## recorded on another engine build misses every shader that changed, and a
+## first visit then compiles those pipelines while the page waits.
+func _check_pipeline_keys() -> void:
+	if not FileAccess.file_exists(PIPELINE_KEYS):
+		print("WebGPU: no %s. First visits compile pipelines as the game binds them; " % PIPELINE_KEYS
+			+ "record a list with ?recordpipelines (see the godot_webgpu README) to start them earlier.")
+		return
+	var lines := FileAccess.get_file_as_string(PIPELINE_KEYS).split("
+", false)
+	if lines.is_empty() or not lines[0].strip_edges().begins_with("# Godot WebGPU pipeline keys"):
+		push_warning("WebGPU: %s does not start with a pipeline-keys header; the engine will ignore it." % PIPELINE_KEYS)
+		return
+	var recorded_on := ""
+	var count := 0
+	for line in lines:
+		var l := line.strip_edges()
+		if l.begins_with("# engine "):
+			recorded_on = l.trim_prefix("# engine ").strip_edges()
+		elif not l.is_empty() and not l.begins_with("#"):
+			count += 1
+	var current := str(Engine.get_version_info().get("hash", ""))
+	if recorded_on.is_empty():
+		print("WebGPU: %s does not say which engine build recorded it; " % PIPELINE_KEYS
+			+ "re-record it with ?recordpipelines so exports can check it.")
+	elif not current.is_empty() and recorded_on != current:
+		push_warning(
+			"WebGPU: %s was recorded on engine build %s; this editor is %s. " % [PIPELINE_KEYS, recorded_on.left(10), current.left(10)]
+			+ "Pipelines whose shaders changed since then are missing from it, and a first visit compiles them "
+			+ "while the page waits. Re-record it with ?recordpipelines on an export from this build.")
+	var settings := EditorInterface.get_editor_settings()
+	var previous := int(settings.get_project_metadata("godot_webgpu", "pipeline_keys", 0))
+	if count < previous:
+		push_warning(
+			"WebGPU: %s lists %d pipelines; the last export listed %d. " % [PIPELINE_KEYS, count, previous]
+			+ "If a recording replaced the file, it may have skipped scenes the earlier one covered.")
+	settings.set_project_metadata("godot_webgpu", "pipeline_keys", count)
+
+
 func _check_build_profile() -> void:
 	var preset := get_export_preset()
 	if preset == null:

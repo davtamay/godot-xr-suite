@@ -66,6 +66,14 @@ const GROUP_SESSION_UI := "xr_session_ui"
 ## WebXRInterface.render_target_size_multiplier (the WebGPU fork does);
 ## silently skipped on stock Godot templates.
 @export_range(0.25, 2.0, 0.05) var render_scale := 1.0
+## Ask WebGPU sessions for space warp: the engine renders motion vectors and
+## depth for every view, and a browser that grants it can render at half the
+## display rate and synthesize the frames in between. Read when a session
+## starts. On the web a "?spacewarp=1" page parameter turns it on for
+## comparing on a headset without re-exporting. Needs an engine build
+## exposing WebXRInterface.space_warp (the WebGPU fork does) and the Mobile
+## renderer; silently skipped elsewhere.
+@export var space_warp := false
 ## Snap the camera back to the design forward when a session ends. XR leaves
 ## the camera at your last head orientation, which on the flat page can face
 ## you away from the scene and its UI. Turn off for apps that deliberately
@@ -229,6 +237,8 @@ func _start_xr_session(session_mode: String) -> void:
     if _webxr.has_method("set_render_target_size_multiplier"):
         _applied_render_scale = _session_render_scale()
         _webxr.set_render_target_size_multiplier(_applied_render_scale)
+    if "space_warp" in _webxr:
+        _webxr.space_warp = space_warp or _page_flag("spacewarp")
 
     _set_status("Requesting %s session..." % _session_label(session_mode))
     if not _webxr.initialize():
@@ -256,6 +266,14 @@ func _session_render_scale() -> float:
         if (from_url is float or from_url is int) and float(from_url) > 0.0:
             scale = float(from_url)
     return clampf(scale, 0.25, 2.0)
+
+
+## True when the page URL carries ?<name>=1 (web only).
+func _page_flag(name: String) -> bool:
+    if not OS.has_feature("web") or not Engine.has_singleton("JavaScriptBridge"):
+        return false
+    var js_bridge = Engine.get_singleton("JavaScriptBridge")
+    return str(js_bridge.eval("new URLSearchParams(window.location.search).get('%s')" % name, true)) == "1"
 
 
 func _report_render_target_size() -> void:
