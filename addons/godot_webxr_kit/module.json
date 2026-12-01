@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "godot_webxr_kit",
   "name": "Godot WebXR Kit",
-  "version": "1.45.0",
+  "version": "1.46.0",
   "source": {
     "repository": "https://github.com/davtamay/godot-xr-suite",
     "path": "addons/godot_webxr_kit",
